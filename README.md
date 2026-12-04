@@ -1,28 +1,34 @@
 # 작업일지 정리
 
-종이 작업일지 사진에서 글자를 로컬 OCR로 읽고, 확인·수정한 작업일지를 Excel 파일로 저장하는 Windows용 데스크톱 프로그램입니다. 사진이나 기록을 외부 서비스로 전송하지 않습니다.
+사진 속 종이 작업일지를 OCR로 읽고, 작업 내용을 검토·수정한 뒤 엑셀로 내려받는 앱입니다. Streamlit Cloud에서 실행할 수 있도록 `app.py`는 Streamlit 웹 앱입니다. 기존 Windows 데스크톱 앱은 `desktop_app.py`에 보존되어 있습니다.
 
-## 실행
+## Streamlit Cloud 배포
 
-1. Python 3.10 이상을 설치합니다.
-2. 프로젝트 폴더에서 PowerShell을 열고 의존성을 설치합니다.
+1. Streamlit Community Cloud에서 이 GitHub 저장소를 연결합니다.
+2. Branch는 `main`, Main file path는 `app.py`로 지정합니다.
+3. 저장소가 업데이트되면 앱이 다시 배포됩니다. `requirements.txt`에서 Python 패키지를, `packages.txt`에서 Tesseract와 한국어 OCR 데이터를 설치합니다.
 
-   ```powershell
-   python -m pip install -r requirements.txt
-   ```
+**개인정보 안내:** Streamlit Cloud에서 사진을 업로드하면 사진이 클라우드 서버로 전송되어 OCR 처리됩니다. 민감한 작업일지는 업로드하지 마세요. PC 안에서만 처리하려면 아래 로컬 실행 방법을 사용하세요.
 
-3. 사진 글자 인식이 필요하면 Windows용 Tesseract OCR을 별도로 설치하고, 한국어 언어 데이터(`kor.traineddata`)를 포함한 뒤 `tesseract.exe`가 PATH에서 검색되도록 설정합니다. OCR을 쓰지 않고 직접 입력해도 됩니다.
-4. 프로그램을 실행합니다.
+## Streamlit 로컬 실행
 
-   ```powershell
-   python app.py
-   ```
+Windows에서 PowerShell을 열고 프로젝트 폴더에서 실행합니다.
 
-## 사용
+```powershell
+python -m pip install -r requirements.txt
+python -m streamlit run app.py
+```
 
-1. `사진 선택`으로 종이 작업일지 사진을 선택합니다.
-2. Tesseract OCR이 설치되어 있으면 `사진에서 글자 인식`을 누릅니다. 인식 결과가 `작업 내용` 입력란에 자동 복사되며, 저장 전에 확인하고 수정합니다. 기존 작업 내용이 있으면 덮어쓸지 확인합니다. 날짜, 작업자, 작업 시간, 진행률, 특이사항은 직접 확인해 입력합니다.
-3. `일지 추가 / 수정`을 누릅니다. 작업별로 한 행을 만들려면 작업 내용을 확인·정리한 뒤 각 작업마다 일지를 추가합니다. 목록에서 기록을 선택하면 수정할 수 있습니다.
-4. `엑셀로 저장`을 눌러 `.xlsx` 파일로 내보냅니다.
+브라우저가 열리면 작업일지 사진을 선택하고 `사진에서 글자 인식`을 누릅니다. 인식 결과는 비어 있는 작업 내용 입력란에 자동으로 복사됩니다. 날짜, 작업자, 작업 시간, 진행률, 특이사항은 확인하여 직접 입력합니다. 작업별로 한 행을 만들려면 작업 내용을 확인·정리한 뒤 각 작업마다 일지를 추가하세요. `엑셀로 저장`을 누르면 `.xlsx` 파일을 내려받습니다.
 
-손글씨 인식은 사진 품질과 글씨체에 따라 결과가 달라질 수 있으므로, 저장 전에 반드시 확인해 주세요.
+사진 OCR을 사용하려면 PC에도 Tesseract OCR과 한국어 데이터(`kor.traineddata`)를 설치해야 합니다. OCR은 사진 품질과 글씨체에 따라 결과가 달라지므로 저장 전에 확인해 주세요.
+
+## Windows 데스크톱 앱 실행
+
+Tkinter 기반 데스크톱 앱을 사용하려면 의존성을 설치한 뒤 실행합니다.
+
+```powershell
+python desktop_app.py
+```
+
+데스크톱 앱의 사진 인식에도 Windows용 Tesseract OCR과 한국어 언어 데이터가 필요합니다.
