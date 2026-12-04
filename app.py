@@ -2,12 +2,13 @@ from __future__ import annotations
 
 from datetime import date
 from io import BytesIO
+import math
 from pathlib import Path
 import shutil
 
 import pytesseract
 import streamlit as st
-from PIL import Image
+from PIL import Image, ImageFilter, ImageOps
 
 from worklog import HEADERS, WorkLog, format_ocr_results, work_logs_to_xlsx_bytes
 
@@ -110,6 +111,21 @@ def _configure_tesseract() -> bool:
     return True
 
 
+def _prepare_ocr_image(image: Image.Image) -> Image.Image:
+    grayscale = ImageOps.grayscale(image)
+    max_dimension = max(grayscale.size)
+    scale = min(4, max(1, math.ceil(2000 / max_dimension)))
+    if scale > 1:
+        grayscale = grayscale.resize(
+            (grayscale.width * scale, grayscale.height * scale),
+            Image.Resampling.LANCZOS,
+        )
+    enhanced = ImageOps.autocontrast(grayscale)
+    return enhanced.filter(
+        ImageFilter.UnsharpMask(radius=2, percent=130, threshold=3)
+    )
+
+
 def _recognize_image(image: Image.Image, filename: str) -> None:
     if not _configure_tesseract():
         return
@@ -118,7 +134,12 @@ def _recognize_image(image: Image.Image, filename: str) -> None:
         if "kor" not in available_languages:
             st.error("Tesseract 한국어 데이터(kor)가 설치되어 있지 않습니다.")
             return
-        text = pytesseract.image_to_string(image, lang="kor+eng")
+        prepared_image = _prepare_ocr_image(image)
+        text = pytesseract.image_to_string(
+            prepared_image,
+            lang="kor+eng",
+            config="--psm 6",
+        )
     except pytesseract.TesseractNotFoundError:
         st.error("Tesseract OCR 실행 파일을 찾을 수 없습니다.")
         return
@@ -150,7 +171,10 @@ def main() -> None:
     uploaded_file = st.file_uploader(
         "종이 작업일지 사진",
         type=("png", "jpg", "jpeg", "bmp", "tif", "tiff"),
-        help="작업별 한 행으로 기록하려면 작업 단위로 사진을 나누어 인식해 주세요.",
+        help=(
+            "작은 글씨나 표는 원본 해상도로 정면에서 촬영해 주세요. "
+            "작업별 한 행으로 기록하려면 작업 단위로 사진을 나누어 인식해 주세요."
+        ),
     )
     if uploaded_file is not None:
         try:
