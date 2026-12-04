@@ -126,6 +126,63 @@ def _prepare_ocr_image(image: Image.Image) -> Image.Image:
     )
 
 
+def _is_standard_worklog_layout(image: Image.Image) -> bool:
+    width, height = image.size
+    aspect_ratio = width / height
+    if not 0.8 <= aspect_ratio <= 1.05:
+        return False
+
+    grayscale = ImageOps.grayscale(image)
+    expected_rules = (0.16, 0.42, 0.57, 0.69, 0.74, 0.84, 0.86, 0.915, 0.987)
+    tolerance = max(2, round(height * 0.012))
+    matched_rules = 0
+    for fraction in expected_rules:
+        center = round(height * fraction)
+        start = max(0, center - tolerance)
+        end = min(height - 1, center + tolerance)
+        has_rule = any(
+            sum(value < 150 for value in grayscale.crop((0, y, width, y + 1)).tobytes())
+            >= width * 0.8
+            for y in range(start, end + 1)
+        )
+        matched_rules += has_rule
+
+    return matched_rules >= 6
+
+
+def _recognize_worklog_sections(image: Image.Image) -> str:
+    width, height = image.size
+    split_x = round(width * 0.414)
+    header_bottom = round(height * 0.133)
+    table_bottom = round(height * 0.707)
+    daily_bottom = round(height * 0.395)
+    tomorrow_bottom = round(height * 0.578)
+    notes_top = round(height * 0.567)
+    notes_bottom = round(height * 0.687)
+    materials_bottom = round(height * 0.835)
+
+    regions = (
+        ("기본 정보", (0, 0, width, header_bottom)),
+        ("공정별 투입 현황", (0, header_bottom, split_x, table_bottom)),
+        ("금일 작업 보고", (split_x, header_bottom, width, daily_bottom)),
+        ("명일 작업 보고", (split_x, daily_bottom, width, tomorrow_bottom)),
+        ("특기사항", (split_x, notes_top, width, notes_bottom)),
+        ("자재 투입 현황", (0, round(height * 0.687), width, materials_bottom)),
+        ("장비 투입 현황", (0, materials_bottom, width, height)),
+    )
+    recognized_sections: list[str] = []
+    for label, box in regions:
+        section_image = image.crop(box)
+        text = pytesseract.image_to_string(
+            _prepare_ocr_image(section_image),
+            lang="kor",
+            config="--psm 6",
+        ).strip()
+        if text:
+            recognized_sections.append(f"[{label}]\n{text}")
+    return "\n\n".join(recognized_sections)
+
+
 def _recognize_image(image: Image.Image, filename: str) -> None:
     if not _configure_tesseract():
         return
@@ -134,12 +191,15 @@ def _recognize_image(image: Image.Image, filename: str) -> None:
         if "kor" not in available_languages:
             st.error("Tesseract 한국어 데이터(kor)가 설치되어 있지 않습니다.")
             return
-        prepared_image = _prepare_ocr_image(image)
-        text = pytesseract.image_to_string(
-            prepared_image,
-            lang="kor+eng",
-            config="--psm 6",
-        )
+        if _is_standard_worklog_layout(image):
+            text = _recognize_worklog_sections(image)
+        else:
+            prepared_image = _prepare_ocr_image(image)
+            text = pytesseract.image_to_string(
+                prepared_image,
+                lang="kor+eng",
+                config="--psm 6",
+            )
     except pytesseract.TesseractNotFoundError:
         st.error("Tesseract OCR 실행 파일을 찾을 수 없습니다.")
         return
@@ -172,7 +232,8 @@ def main() -> None:
         "종이 작업일지 사진",
         type=("png", "jpg", "jpeg", "bmp", "tif", "tiff"),
         help=(
-            "작은 글씨나 표는 원본 해상도로 정면에서 촬영해 주세요. "
+            "공사일보 표 양식은 영역별로 나누어 인식합니다. "
+            "그 외 문서는 전체 페이지를 인식합니다. 작은 글씨는 원본 해상도로 정면에서 촬영해 주세요. "
             "작업별 한 행으로 기록하려면 작업 단위로 사진을 나누어 인식해 주세요."
         ),
     )
