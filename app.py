@@ -126,18 +126,35 @@ def _prepare_ocr_image(image: Image.Image) -> Image.Image:
     )
 
 
-def _is_standard_worklog_layout(image: Image.Image) -> bool:
+def _standard_worklog_reference_height(image: Image.Image) -> int | None:
     width, height = image.size
+    if not width or not height:
+        return None
+
     aspect_ratio = width / height
-    if not 0.8 <= aspect_ratio <= 1.05:
-        return False
+    template_aspect_ratio = 491 / 526
+    if 0.8 <= aspect_ratio <= 1.05:
+        reference_height = height
+        expected_rules = (0.16, 0.42, 0.57, 0.69, 0.74, 0.84, 0.86, 0.915, 0.987)
+        required_rules: tuple[float, ...] = ()
+        minimum_matches = 6
+    elif 1.05 < aspect_ratio <= 1.9:
+        reference_height = round(width / template_aspect_ratio)
+        visible_fraction = height / reference_height
+        if not 0.45 <= visible_fraction <= 0.75:
+            return None
+        expected_rules = (0.16, 0.42)
+        required_rules = expected_rules
+        minimum_matches = len(expected_rules)
+    else:
+        return None
 
     grayscale = ImageOps.grayscale(image)
-    expected_rules = (0.16, 0.42, 0.57, 0.69, 0.74, 0.84, 0.86, 0.915, 0.987)
-    tolerance = max(2, round(height * 0.012))
+    tolerance = max(2, round(reference_height * 0.012))
     matched_rules = 0
+    required_matches = 0
     for fraction in expected_rules:
-        center = round(height * fraction)
+        center = round(reference_height * fraction)
         start = max(0, center - tolerance)
         end = min(height - 1, center + tolerance)
         has_rule = any(
@@ -146,20 +163,29 @@ def _is_standard_worklog_layout(image: Image.Image) -> bool:
             for y in range(start, end + 1)
         )
         matched_rules += has_rule
+        required_matches += has_rule and fraction in required_rules
 
-    return matched_rules >= 6
+    if required_matches != len(required_rules):
+        return None
+    if matched_rules < minimum_matches:
+        return None
+    return reference_height
 
 
-def _recognize_worklog_sections(image: Image.Image) -> str:
-    width, height = image.size
+def _is_standard_worklog_layout(image: Image.Image) -> bool:
+    return _standard_worklog_reference_height(image) is not None
+
+
+def _recognize_worklog_sections(image: Image.Image, reference_height: int) -> str:
+    width, image_height = image.size
     split_x = round(width * 0.414)
-    header_bottom = round(height * 0.133)
-    table_bottom = round(height * 0.707)
-    daily_bottom = round(height * 0.395)
-    tomorrow_bottom = round(height * 0.578)
-    notes_top = round(height * 0.567)
-    notes_bottom = round(height * 0.687)
-    materials_bottom = round(height * 0.835)
+    header_bottom = round(reference_height * 0.133)
+    table_bottom = round(reference_height * 0.707)
+    daily_bottom = round(reference_height * 0.395)
+    tomorrow_bottom = round(reference_height * 0.578)
+    notes_top = round(reference_height * 0.567)
+    notes_bottom = round(reference_height * 0.687)
+    materials_bottom = round(reference_height * 0.835)
 
     regions = (
         ("기본 정보", (0, 0, width, header_bottom)),
@@ -167,12 +193,19 @@ def _recognize_worklog_sections(image: Image.Image) -> str:
         ("금일 작업 보고", (split_x, header_bottom, width, daily_bottom)),
         ("명일 작업 보고", (split_x, daily_bottom, width, tomorrow_bottom)),
         ("특기사항", (split_x, notes_top, width, notes_bottom)),
-        ("자재 투입 현황", (0, round(height * 0.687), width, materials_bottom)),
-        ("장비 투입 현황", (0, materials_bottom, width, height)),
+        ("자재 투입 현황", (0, round(reference_height * 0.687), width, materials_bottom)),
+        ("장비 투입 현황", (0, materials_bottom, width, reference_height)),
     )
     recognized_sections: list[str] = []
     for label, box in regions:
-        section_image = image.crop(box)
+        left, top, right, bottom = box
+        left = max(0, min(width, left))
+        top = max(0, min(image_height, top))
+        right = max(0, min(width, right))
+        bottom = max(0, min(image_height, bottom))
+        if right <= left or bottom <= top:
+            continue
+        section_image = image.crop((left, top, right, bottom))
         text = pytesseract.image_to_string(
             _prepare_ocr_image(section_image),
             lang="kor",
@@ -191,8 +224,9 @@ def _recognize_image(image: Image.Image, filename: str) -> None:
         if "kor" not in available_languages:
             st.error("Tesseract 한국어 데이터(kor)가 설치되어 있지 않습니다.")
             return
-        if _is_standard_worklog_layout(image):
-            text = _recognize_worklog_sections(image)
+        reference_height = _standard_worklog_reference_height(image)
+        if reference_height is not None:
+            text = _recognize_worklog_sections(image, reference_height)
         else:
             prepared_image = _prepare_ocr_image(image)
             text = pytesseract.image_to_string(
