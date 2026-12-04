@@ -34,6 +34,16 @@ class OcrPreprocessingTests(unittest.TestCase):
 
         self.assertTrue(_is_standard_worklog_layout(image))
 
+    def test_detects_a_top_cropped_worklog_grid(self) -> None:
+        image = Image.new("L", (488, 293), "white")
+        draw = ImageDraw.Draw(image)
+        reference_height = round(image.width / (491 / 526))
+        for fraction in (0.16, 0.42):
+            y = round(reference_height * fraction)
+            draw.line((0, y, image.width - 1, y), fill="black")
+
+        self.assertTrue(_is_standard_worklog_layout(image))
+
     def test_does_not_detect_a_blank_page_as_a_worklog(self) -> None:
         image = Image.new("RGB", (491, 526), "white")
 
